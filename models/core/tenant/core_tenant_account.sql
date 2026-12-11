@@ -54,12 +54,50 @@ with tenant_log_status as (
         tenant_id
 )
 
+, tenant_queue_entry as (
+    -- Last entry in the operator queue before the first operation, or the latest entry
+    -- for a dossier not processed yet.
+    -- A COMPLETED dossier can stay out of the queue for days after submission, so the
+    -- processing time starts at the queue entry, not at the completion.
+    -- The backend logs QUEUE_ENTERED on every switch to TO_PROCESS since September 2026.
+    -- Before that, a COMPLETED dossier entered the queue on the opt-in click
+    -- (VALIDATION_REQUESTED) or on a partner link or rollback (COMPLETED_SWITCHED_TO_PROCESS).
+    select
+        tenant_status.tenant_id
+        , COALESCE(
+            MAX(tenant_log.created_at) filter (where tenant_log.log_type = 'QUEUE_ENTERED')
+            , MAX(tenant_log.created_at) filter (
+                where tenant_log.log_type in ('VALIDATION_REQUESTED', 'COMPLETED_SWITCHED_TO_PROCESS')
+            )
+        ) as queue_entry_at
+    from tenant_status
+    inner join {{ ref('staging_tenant_log') }} as tenant_log
+        on
+            tenant_status.tenant_id = tenant_log.tenant_id
+            and tenant_log.tenant_type = 'TENANT'
+            and tenant_log.log_type in ('QUEUE_ENTERED', 'VALIDATION_REQUESTED', 'COMPLETED_SWITCHED_TO_PROCESS')
+            and tenant_log.created_at <= COALESCE(tenant_status.first_operation_at, 'infinity')
+    group by
+        tenant_status.tenant_id
+)
+
+, tenant_processing_start as (
+    select
+        tenant_status.*
+        -- no queue entry log: historical behaviour, processing starts at the first completion
+        , COALESCE(tenant_queue_entry.queue_entry_at, tenant_status.first_completion_at) as processing_start_at
+    from tenant_status
+    left join tenant_queue_entry
+        on tenant_status.tenant_id = tenant_queue_entry.tenant_id
+)
+
 , tenant_status_details as (
     select
         tenant_id
         , created_at
         , first_completion_at
         , completion_flag
+        , processing_start_at
         , first_operation_at
         , first_validation_at
         , validation_flag
@@ -71,10 +109,10 @@ with tenant_log_status as (
         , deletion_flag
         , deletion_at
         , CAST(EXTRACT(epoch from first_completion_at - created_at) as INTEGER) as time_to_completion
-        , CAST(EXTRACT(epoch from first_operation_at - first_completion_at) as INTEGER) as time_to_operation
-        , CAST(EXTRACT(epoch from first_validation_at - first_completion_at) as INTEGER) as time_to_validation
+        , CAST(EXTRACT(epoch from first_operation_at - processing_start_at) as INTEGER) as time_to_operation
+        , CAST(EXTRACT(epoch from first_validation_at - processing_start_at) as INTEGER) as time_to_validation
         , case when first_validation_at = first_operation_at then 1 else 0 end as validation_at_first_operation
-    from tenant_status
+    from tenant_processing_start
 )
 
 , tenant_partner_consent_list as (
@@ -131,6 +169,7 @@ with tenant_log_status as (
         , tenant_status_details.created_at
         , tenant_status_details.first_completion_at
         , tenant_status_details.completion_flag
+        , tenant_status_details.processing_start_at
         , tenant_status_details.first_operation_at
         , tenant_status_details.first_validation_at
         , tenant_status_details.validation_flag
