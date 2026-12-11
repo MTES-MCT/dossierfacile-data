@@ -27,6 +27,12 @@ models:
         description: "The creation date of the tenant"
         data_tests:
           - not_null
+      - name: processing_start_at
+        description: "Start of the operator processing time: last entry in the operator queue before the first operation (latest entry if not processed yet). Read from QUEUE_ENTERED, otherwise VALIDATION_REQUESTED or COMPLETED_SWITCHED_TO_PROCESS (queue entries logged before QUEUE_ENTERED existed), otherwise the first completion"
+      - name: time_to_operation
+        description: "Seconds between processing_start_at and the first operation (validation or denial)"
+      - name: time_to_validation
+        description: "Seconds between processing_start_at and the first validation"
 
   - name: core_tenant_document
     description: "A dbt model aggregating tenant documents by category and completion status"

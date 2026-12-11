@@ -40,6 +40,8 @@ models:
           - not_null
       - name: total_time_to_completion
         description: Total time taken to complete accounts (in seconds)
+      - name: total_time_to_operation
+        description: Total time between the entry in the operator queue (core_tenant_account.processing_start_at) and the first operation (in seconds)
       - name: total_completions
         description: Total number of completion events
         data_tests:
@@ -129,7 +131,9 @@ models:
         data_tests:
           - not_null
       - name: total_time_to_validation
-        description: Total time taken to validate accounts (in seconds)
+        description: Total time between the entry in the operator queue (core_tenant_account.processing_start_at) and the first validation (in seconds)
+      - name: total_time_to_operation
+        description: Total time between the entry in the operator queue (core_tenant_account.processing_start_at) and the first operation (in seconds)
       - name: total_operations
         description: Total number of operations performed
         data_tests:
